@@ -1,0 +1,100 @@
+asyncapi: '3.0.0'
+info:
+  title: Face Mosaic Async ML Pipeline
+  version: '1.0.0'
+  description: RabbitMQ contract for async frame preprocessing, face detection and mosaic postprocessing.
+defaultContentType: application/json
+servers:
+  rabbitLocal:
+    host: localhost:5672
+    protocol: amqp
+    description: RabbitMQ from Docker Compose, management UI on localhost:15672
+channels:
+  frame.gray.requested:
+    address: ml.frame.pipeline/frame.gray.requested
+    messages:
+      frameForGray:
+        $ref: '#/components/messages/FrameMessage'
+  frame.faces.detected:
+    address: ml.frame.pipeline/frame.faces.detected
+    messages:
+      facesDetected:
+        $ref: '#/components/messages/FacesDetectedMessage'
+  frame.mosaic.completed:
+    address: ml.frame.pipeline/frame.mosaic.completed
+    messages:
+      mosaicCompleted:
+        $ref: '#/components/messages/MosaicCompletedMessage'
+operations:
+  convertFrameToGray:
+    action: send
+    channel:
+      $ref: '#/channels/frame.gray.requested'
+    summary: cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+  detectFaces:
+    action: receive
+    channel:
+      $ref: '#/channels/frame.gray.requested'
+    reply:
+      channel:
+        $ref: '#/channels/frame.faces.detected'
+    summary: face_cascade.detectMultiScale(gray)
+  applyMosaic:
+    action: receive
+    channel:
+      $ref: '#/channels/frame.faces.detected'
+    reply:
+      channel:
+        $ref: '#/channels/frame.mosaic.completed'
+    summary: apply_mosaic_effect(frame, faces)
+components:
+  messages:
+    FrameMessage:
+      name: FrameMessage
+      payload:
+        $ref: '#/components/schemas/FramePayload'
+    FacesDetectedMessage:
+      name: FacesDetectedMessage
+      payload:
+        $ref: '#/components/schemas/FacesPayload'
+    MosaicCompletedMessage:
+      name: MosaicCompletedMessage
+      payload:
+        $ref: '#/components/schemas/MosaicPayload'
+  schemas:
+    FramePayload:
+      type: object
+      required: [job_id, frame_id, frame_uri]
+      properties:
+        job_id: {type: string, example: video-2026-05-03-001}
+        frame_id: {type: integer, minimum: 0, example: 17}
+        frame_uri: {type: string, example: s3://video-bucket/job-001/frame_000017.jpg}
+        created_at: {type: string, format: date-time}
+    FaceBox:
+      type: object
+      required: [x, y, w, h]
+      properties:
+        x: {type: integer, minimum: 0}
+        y: {type: integer, minimum: 0}
+        w: {type: integer, minimum: 1}
+        h: {type: integer, minimum: 1}
+    FacesPayload:
+      type: object
+      required: [job_id, frame_id, faces]
+      properties:
+        job_id: {type: string}
+        frame_id: {type: integer, minimum: 0}
+        faces:
+          type: array
+          items:
+            $ref: '#/components/schemas/FaceBox'
+        model_version: {type: string, example: haarcascade_frontalface_default.xml}
+    MosaicPayload:
+      type: object
+      required: [job_id, frame_id, output_uri, faces_count]
+      properties:
+        job_id: {type: string}
+        frame_id: {type: integer, minimum: 0}
+        output_uri: {type: string, example: s3://video-bucket/job-001/mosaic/frame_000017.jpg}
+        faces_count: {type: integer, minimum: 0}
+        processing_ms: {type: number, minimum: 0}
